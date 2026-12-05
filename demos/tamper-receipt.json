@@ -1,0 +1,10 @@
+{
+  "bundle": "tamper-bundle.json",
+  "sha256": "6815de9da73141b9fc7f15be65b5498d3155d1f9abcf5b31f1d1d0d2b5f1dc21",
+  "memo": "SEA1:{\"sha256\":\"6815de9da73141b9fc7f15be65b5498d3155d1f9abcf5b31f1d1d0d2b5f1dc21\",\"ts\":1796486427}",
+  "txid": "dd44685c9b6f9d23f6ca208bc807f579fe9acdda9bf78b4405325fae2cea41f1",
+  "to": "ztestsapling15ty0v3whjvscxfhwu3rxphf5sdkugnqt0ygyxhdl0draf329kuzjx9m734vyn0wz5fvpugrts67",
+  "amount_taz": "0.001",
+  "network": "testnet",
+  "anchored_at_unix": 1796486471
+}

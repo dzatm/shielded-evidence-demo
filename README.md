@@ -70,6 +70,62 @@ python3 shielded_evidence.py status
 
 The CLI refuses to operate unless the wallet's Sapling address is a testnet
 address (`ztestsapling1…`) — this demo is testnet-only by construction.
+`--account-id N` selects which zkool account to act as (used by Demo 3's
+watch-only verifier). Note: `verify` performs a *full* sync first —
+shielded memos of recent transactions are not readable after a fast sync.
+
+## Demos
+
+Three end-to-end demos, each anchored and verified on Zcash testnet
+(5 Dec 2026). Each demo script anchors (0.001 TAZ self-payment) or can
+reuse its recorded anchor with `--txid`, waits for confirmation, and
+asserts its expected outcomes (exit code 0 = passed).
+
+### Demo 1 — Tamper detection (`demos/tamper_demo.py`)
+
+Anchors `examples/tamper-bundle.json`, then verifies three variants
+against the same anchor: the original bundle (`ok: true`), a reformatted
+copy with reordered keys/whitespace (`ok: true` — the hash rule is
+canonical JSON), and a tampered copy with one value changed
+(`42.0 -> 43.0`, `ok: false`, hash mismatch). Any post-anchor change to
+the evidence content is detectable.
+
+- Anchor tx: `dd44685c9b6f9d23f6ca208bc807f579fe9acdda9bf78b4405325fae2cea41f1` (block 4,699,640)
+- Bundle SHA-256: `6815de9da73141b9fc7f15be65b5498d3155d1f9abcf5b31f1d1d0d2b5f1dc21`
+- Explorer: https://zexplorer.app/testnet/tx/dd44685c9b6f9d23f6ca208bc807f579fe9acdda9bf78b4405325fae2cea41f1
+
+### Demo 2 — Real-evidence bundle (`demos/real_evidence_demo.py`)
+
+Builds `examples/delphi-korea-bundle.json` from a real, judged submission
+of the applicant's Delphi evidence-mining agent (accepted YES on the
+Korea 2027 budget market; submission
+`6dd3cb06-5fe9-4b6b-a656-ebfac142f10f`, 26 Nov 2026; market resolved
+YES) — claim, dated primary sources, working, and verdict — anchors it,
+and verifies it. This is the Milestone-3 case-study pattern: an AI
+agent's evidence record re-expressed as a shielded-anchored bundle.
+
+- Anchor tx: `a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b` (block 4,699,644)
+- Bundle SHA-256: `e3531975d8d5719394619892c3460c447fba4d7c5c1a81b0745c413b34848745`
+- Explorer: https://zexplorer.app/testnet/tx/a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b
+
+### Demo 3 — Selective disclosure (`demos/selective_disclosure_demo.py`)
+
+A second party (the "verifier") receives only the bundle, the anchor
+txid, and the owner's *viewing key* — which can decrypt shielded memos
+but cannot spend. The demo imports the owner's unified full viewing key
+as a separate watch-only account (`verifier-watchonly`), proves a spend
+attempt from it is refused (`No Signing Key`), then verifies Demo 2's
+bundle + anchor from that account: `ok: true`. The evidence was never
+published; only its hash sits in an encrypted memo.
+
+```bash
+python3 demos/tamper_demo.py
+python3 demos/real_evidence_demo.py
+python3 demos/selective_disclosure_demo.py \
+  --bundle examples/delphi-korea-bundle.json \
+  --txid a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b
+python3 -m unittest discover -s tests   # 11 offline tests
+```
 
 ## Testnet evidence
 
@@ -87,14 +143,13 @@ The wallet was funded with 1 TAZ from the fauzec.com testnet faucet
 block 4,699,591). The example bundle was anchored in a shielded memo
 (anchor tx `2276275caf9218b691cdcee8878c4ba9f8ae9d10229295d44964295d98b37ca3`,
 block 4,699,602) and verified end-to-end: recomputed SHA-256 matches the
-anchored memo hash (`ok: true`). Reproduce with:
-
-```bash
-python3 shielded_evidence.py anchor examples/evidence-bundle.json --receipt receipt.json
-```
-
-and this section will be updated with the real txid. No txids are claimed
-until they exist on-chain.
+anchored memo hash (`ok: true`). Since then, three further demos
+(tamper detection, a real Delphi evidence bundle, and selective
+disclosure via a watch-only viewing-key account — see "Demos" above)
+have been anchored and verified on testnet, each with its own on-chain
+txid recorded there. 11 offline unit tests cover hashing, memo packing,
+tamper detection at the hash level, and the real-evidence bundle
+builder (`python3 -m unittest discover -s tests`).
 
 ## Wallet setup (how the demo wallet was created)
 
@@ -116,8 +171,9 @@ until they exist on-chain.
 
 ```
 shielded_evidence.py      CLI: hash / anchor / verify / status
-examples/                 sentinel-delphi sample evidence bundle (JSON + MD)
-tests/test_offline.py     unit tests for hashing + memo packing (no network)
+demos/                    tamper / real-evidence / selective-disclosure demos
+examples/                 evidence bundles (sample, tamper, Delphi-Korea)
+tests/                    offline unit tests (hashing, memo, tamper, builder)
 ```
 
 ## License

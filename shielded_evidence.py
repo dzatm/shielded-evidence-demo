@@ -47,7 +47,8 @@ def canonical_bundle_bytes(path: str) -> bytes:
     sorted keys (UTF-8). Otherwise the raw file bytes are used. The rule is
     deterministic and documented so any third party can recompute the hash.
     """
-    raw = open(path, "rb").read()
+    with open(path, "rb") as f:
+        raw = f.read()
     try:
         obj = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
@@ -104,9 +105,9 @@ def gql(url: str, query: str) -> dict:
     return body["data"]
 
 
-def require_testnet(url: str) -> None:
+def require_testnet(url: str, account_id: int = DEFAULT_ACCOUNT_ID) -> None:
     """Fail fast unless the wallet's Sapling address is a testnet address."""
-    data = gql(url, "{ addressByAccount(idAccount: %d) { sapling } }" % DEFAULT_ACCOUNT_ID)
+    data = gql(url, "{ addressByAccount(idAccount: %d) { sapling } }" % account_id)
     addr = (data.get("addressByAccount") or {}).get("sapling") or ""
     if not addr.startswith("ztestsapling1"):
         raise ZkoolError(
@@ -115,29 +116,32 @@ def require_testnet(url: str) -> None:
         )
 
 
-def sync(url: str) -> int:
-    data = gql(url, "mutation { synchronizeAccount(idAccount: %d, fast: true) }" % DEFAULT_ACCOUNT_ID)
+def sync(url: str, account_id: int = DEFAULT_ACCOUNT_ID, fast: bool = True) -> int:
+    """Synchronize an account. fast=False does a full sync (needed before
+    shielded memos of recent transactions become readable)."""
+    data = gql(url, "mutation { synchronizeAccount(idAccount: %d, fast: %s) }"
+               % (account_id, "true" if fast else "false"))
     return data["synchronizeAccount"]
 
 
-def get_sapling_address(url: str) -> str:
-    data = gql(url, "{ addressByAccount(idAccount: %d) { sapling ua } }" % DEFAULT_ACCOUNT_ID)
+def get_sapling_address(url: str, account_id: int = DEFAULT_ACCOUNT_ID) -> str:
+    data = gql(url, "{ addressByAccount(idAccount: %d) { sapling ua } }" % account_id)
     return data["addressByAccount"]["sapling"]
 
 
-def get_balance(url: str) -> dict:
-    data = gql(url, "{ balanceByAccount(idAccount: %d) { height sapling total } }" % DEFAULT_ACCOUNT_ID)
+def get_balance(url: str, account_id: int = DEFAULT_ACCOUNT_ID) -> dict:
+    data = gql(url, "{ balanceByAccount(idAccount: %d) { height sapling total } }" % account_id)
     return data["balanceByAccount"]
 
 
-def anchor(url: str, bundle_path: str) -> dict:
+def anchor(url: str, bundle_path: str, account_id: int = DEFAULT_ACCOUNT_ID) -> dict:
     """Anchor a bundle hash in a shielded memo. Returns a receipt dict."""
-    require_testnet(url)
+    require_testnet(url, account_id)
     sha = bundle_sha256(bundle_path)
     memo = pack_memo(sha)
-    to_addr = get_sapling_address(url)
-    sync(url)
-    bal = get_balance(url)
+    to_addr = get_sapling_address(url, account_id)
+    sync(url, account_id)
+    bal = get_balance(url, account_id)
     if float(bal["total"]) <= 0:
         raise ZkoolError("Wallet balance is zero — fund the testnet wallet first (see README).")
     # GraphQL string escaping for the memo (it is JSON text with quotes).
@@ -145,7 +149,7 @@ def anchor(url: str, bundle_path: str) -> dict:
     mutation = (
         'mutation { pay(idAccount: %d, payment: {recipients: '
         '[{address: "%s", amount: "%s", memo: "%s"}]}) }'
-        % (DEFAULT_ACCOUNT_ID, to_addr, ANCHOR_AMOUNT_TAZ, memo_gql)
+        % (account_id, to_addr, ANCHOR_AMOUNT_TAZ, memo_gql)
     )
     data = gql(url, mutation)
     txid = data["pay"]
@@ -162,36 +166,40 @@ def anchor(url: str, bundle_path: str) -> dict:
     return receipt
 
 
-def find_tx(url: str, txid: str) -> dict | None:
+def find_tx(url: str, txid: str, account_id: int = DEFAULT_ACCOUNT_ID) -> dict | None:
     data = gql(url, "{ transactionsByAccount(idAccount: %d) { id txid height time value fee } }"
-               % DEFAULT_ACCOUNT_ID)
+               % account_id)
     for tx in data["transactionsByAccount"]:
         if tx["txid"] == txid:
             return tx
     return None
 
 
-def get_memos(url: str, id_transaction: int) -> list:
+def get_memos(url: str, id_transaction: int, account_id: int = DEFAULT_ACCOUNT_ID) -> list:
     data = gql(url, "{ memosByTransaction(idAccount: %d, idTransaction: %d) }"
-               % (DEFAULT_ACCOUNT_ID, id_transaction))
+               % (account_id, id_transaction))
     return data["memosByTransaction"]
 
 
-def verify(url: str, bundle_path: str, txid: str) -> dict:
+def verify(url: str, bundle_path: str, txid: str,
+           account_id: int = DEFAULT_ACCOUNT_ID) -> dict:
     """Verify a bundle against its on-chain shielded-memo anchor.
 
     Uses the wallet's viewing key (via zkool's sync/decryption) to read the
     memo of the anchor transaction, then compares the anchored hash with the
     recomputed bundle hash. Reports block height and block time.
+
+    A full (non-fast) sync is performed first: shielded memos of recent
+    transactions are not readable after a fast sync.
     """
-    require_testnet(url)
+    require_testnet(url, account_id)
     sha = bundle_sha256(bundle_path)
-    sync(url)
-    tx = find_tx(url, txid)
+    sync(url, account_id, fast=False)
+    tx = find_tx(url, txid, account_id)
     if tx is None:
         return {"ok": False, "reason": f"txid {txid} not found in wallet after sync",
                 "sha256": sha}
-    memos = get_memos(url, tx["id"])
+    memos = get_memos(url, tx["id"], account_id)
     anchored = None
     for m in memos:
         parsed = unpack_memo(m if isinstance(m, str) else (m.get("memo") or ""))
@@ -221,6 +229,9 @@ def verify(url: str, bundle_path: str, txid: str) -> dict:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Shielded Evidence Attestations demo (Zcash testnet)")
     p.add_argument("--url", default=DEFAULT_ZKOOL_URL, help="zkool GraphQL endpoint")
+    p.add_argument("--account-id", type=int, default=DEFAULT_ACCOUNT_ID,
+                   help="zkool account id (default 1; use the watch-only "
+                        "verifier account id for selective-disclosure checks)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     ph = sub.add_parser("hash", help="print the canonical SHA-256 of a bundle")
@@ -238,27 +249,28 @@ def main(argv=None) -> int:
 
     args = p.parse_args(argv)
     url = args.url
+    account_id = args.account_id
 
     try:
         if args.cmd == "hash":
             print(bundle_sha256(args.bundle))
         elif args.cmd == "anchor":
-            receipt = anchor(url, args.bundle)
+            receipt = anchor(url, args.bundle, account_id)
             print(json.dumps(receipt, indent=2))
             if args.receipt:
                 with open(args.receipt, "w", encoding="utf-8") as f:
                     json.dump(receipt, f, indent=2)
         elif args.cmd == "verify":
-            result = verify(url, args.bundle, args.txid)
+            result = verify(url, args.bundle, args.txid, account_id)
             print(json.dumps(result, indent=2))
             return 0 if result.get("ok") else 1
         elif args.cmd == "status":
-            require_testnet(url)
+            require_testnet(url, account_id)
             data = gql(url, "{ currentHeight }")
             print(json.dumps({
                 "current_height": data["currentHeight"],
-                "sapling_address": get_sapling_address(url),
-                "balance": get_balance(url),
+                "sapling_address": get_sapling_address(url, account_id),
+                "balance": get_balance(url, account_id),
             }, indent=2))
     except ZkoolError as e:
         print(f"error: {e}", file=sys.stderr)

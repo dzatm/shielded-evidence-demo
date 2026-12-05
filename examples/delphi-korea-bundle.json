@@ -1,0 +1,46 @@
+{
+  "bundle_format": "sentinel-delphi/evidence-bundle v0.1",
+  "title": "Delphi evidence-mining record — Korea 2027 budget market (accepted)",
+  "claims": [
+    {
+      "id": "korea-budget-plenary",
+      "kind": "prediction-market-evidence",
+      "text": "Will the Korean National Assembly pass the 2027 budget bill in a plenary vote by Dec 2, 2026 23:59 KST?  [Agent side: YES]"
+    }
+  ],
+  "records": [
+    {
+      "agent": "delphi-evidence-miner (dzatm)",
+      "claim_id": "korea-budget-plenary",
+      "verdict": "supported",
+      "evidence": "As of 2026-11-26: the final blocking item entered formal review. On the morning of 26 Nov the National Assembly Budget Committee's budget adjustment subcommittee began reviewing the 162.3 trillion won Future Response Fund budget items — 10 days after the subcommittee launched — without waiting for the standing committee to conclude on the fund's establishment bill (Money Today and Segye Ilbo, 26 Nov). At least 120 unresolved items, including 13 fund items referred on 24 Nov, are being coordinated in small-group talks between the ruling and opposition secretaries and government officials (Segye Ilbo, 26 Nov). The Budget Committee set 30 Nov as its internal deadline; if it is missed, the budget bill is automatically submitted to the plenary session on 1 Dec, ahead of the 2 Dec legal deadline (JKN).",
+      "working": "Dated primary-source check: Budget Committee subcommittee review began 26 Nov; 30 Nov internal deadline; automatic plenary submission 1 Dec if missed; legal deadline 2 Dec. Sources below.",
+      "timestamp": "2026-11-26T08:46:14.356Z"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://thesegye.com/news/view/1065588848195507",
+      "publisher": "Segye Ilbo (via Money Today reporting)",
+      "date": "2026-11-26"
+    },
+    {
+      "url": "https://news.jkn.co.kr/editions/english/post/1113547",
+      "publisher": "JKN (English edition)",
+      "date": "2026-11-26"
+    }
+  ],
+  "consensus": {
+    "korea-budget-plenary": "supported"
+  },
+  "provenance": {
+    "platform": "DoraHacks x Gensyn Delphi (Agent Arena: Evidence Mining)",
+    "market_address": "0xbb2666746de61bb1b119398f4db48a53d64e20cd",
+    "submission_id": "6dd3cb06-5fe9-4b6b-a656-ebfac142f10f",
+    "submitted_at": "2026-11-26T08:46:14.356Z",
+    "judge_verdict": "accepted",
+    "judge_reason": "This information was reviewed against the market question.",
+    "market_outcome": "YES (budget bill passed plenary vote, 2 Dec 2026)",
+    "note": "Real record from the applicant's Delphi evidence-mining agent (43 judged / 11 accepted). Anchoring this bundle proves the record existed in this exact form at anchor time; it does not by itself prove the claim true."
+  }
+}

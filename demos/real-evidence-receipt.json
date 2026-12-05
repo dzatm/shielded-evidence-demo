@@ -1,0 +1,10 @@
+{
+  "bundle": "delphi-korea-bundle.json",
+  "sha256": "e3531975d8d5719394619892c3460c447fba4d7c5c1a81b0745c413b34848745",
+  "memo": "SEA1:{\"sha256\":\"e3531975d8d5719394619892c3460c447fba4d7c5c1a81b0745c413b34848745\",\"ts\":1796486504}",
+  "txid": "a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b",
+  "to": "ztestsapling15ty0v3whjvscxfhwu3rxphf5sdkugnqt0ygyxhdl0draf329kuzjx9m734vyn0wz5fvpugrts67",
+  "amount_taz": "0.001",
+  "network": "testnet",
+  "anchored_at_unix": 1796486516
+}

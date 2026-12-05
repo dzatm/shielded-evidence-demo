@@ -1,0 +1,10 @@
+{
+  "bundle": "evidence-bundle.json",
+  "sha256": "3ae172a98806ad55cae57aeff5137dd5faa047a4e1260aae926f829beb6d3300",
+  "memo": "SEA1:{\"sha256\":\"3ae172a98806ad55cae57aeff5137dd5faa047a4e1260aae926f829beb6d3300\",\"ts\":1796485786}",
+  "txid": "2276275caf9218b691cdcee8878c4ba9f8ae9d10229295d44964295d98b37ca3",
+  "to": "ztestsapling15ty0v3whjvscxfhwu3rxphf5sdkugnqt0ygyxhdl0draf329kuzjx9m734vyn0wz5fvpugrts67",
+  "amount_taz": "0.001",
+  "network": "testnet",
+  "anchored_at_unix": 1796485805
+}
