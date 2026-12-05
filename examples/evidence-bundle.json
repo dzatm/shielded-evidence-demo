@@ -1,0 +1,175 @@
+{
+  "script": "examples/buggy_research.py",
+  "script_sha256": "4ba87963438df22ffe0ee131a759d4b98bb686d428051446e922eb4173afb361",
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "script_name": "buggy_research.py",
+    "generated_at": "2026-12-05T05:26:12+00:00",
+    "tool": "sentinel-delphi 0.1.0"
+  },
+  "claims": [
+    {
+      "id": "runs-cleanly",
+      "text": "The script runs to completion without errors.",
+      "kind": "execution"
+    },
+    {
+      "id": "reproducible",
+      "text": "Two identical runs produce identical results.",
+      "kind": "reproducibility"
+    },
+    {
+      "id": "deterministic-by-construction",
+      "text": "The code contains no unseeded randomness or order-dependent numeric accumulation.",
+      "kind": "static-quality"
+    },
+    {
+      "id": "no-data-leakage",
+      "text": "Model/preprocessing fitting does not leak test data into training.",
+      "kind": "static-quality"
+    },
+    {
+      "id": "auditable-computation",
+      "text": "The computation is auditable from source (no eval/exec, no silently swallowed failures).",
+      "kind": "static-quality"
+    },
+    {
+      "id": "portable",
+      "text": "The script does not depend on machine-specific absolute paths.",
+      "kind": "static-quality"
+    }
+  ],
+  "records": [
+    {
+      "agent": "ast_auditor",
+      "claim_id": "deterministic-by-construction",
+      "verdict": "contradicted",
+      "evidence": "line 34: `random.shuffle` is used (6 call(s)) with no `random.seed(...)` anywhere in the script; results will differ on every run.; line 78: Iterating over a set while accumulating a numeric result; set order is not guaranteed, so floating-point sums can differ between runs and machines.",
+      "working": "Deterministic AST rules: unseeded-random, unseeded-numpy-random, set-iteration-numeric.",
+      "timestamp": "2026-12-05T05:26:12+00:00"
+    },
+    {
+      "agent": "ast_auditor",
+      "claim_id": "no-data-leakage",
+      "verdict": "contradicted",
+      "evidence": "line 72: `scaler.fit_transform()` is called on line 72, before `train_test_split` on line 73; fitting on the full dataset before splitting leaks test information into training.",
+      "working": "Source-order heuristic: any fit* call before the first train_test_split is flagged as leakage.",
+      "timestamp": "2026-12-05T05:26:12+00:00"
+    },
+    {
+      "agent": "ast_auditor",
+      "claim_id": "auditable-computation",
+      "verdict": "contradicted",
+      "evidence": "line 49: Bare `except:` swallows every failure, including the ones that would tell you the result is wrong.; line 91: `eval()` executes a string as code; the computation cannot be audited from the source.",
+      "working": "Deterministic AST rules: eval-exec, bare-except.",
+      "timestamp": "2026-12-05T05:26:12+00:00"
+    },
+    {
+      "agent": "ast_auditor",
+      "claim_id": "portable",
+      "verdict": "contradicted",
+      "evidence": "line 45: Hardcoded absolute path `/home/researcher/field-data/soil_sensors_2026.csv` passed to `open()`; the script only works on one machine.",
+      "working": "Regex over string literals in open/read_*/Path/load calls.",
+      "timestamp": "2026-12-05T05:26:12+00:00"
+    },
+    {
+      "agent": "sandbox_runner",
+      "claim_id": "runs-cleanly",
+      "verdict": "supported",
+      "evidence": "run 1: exit=0, timed_out=False, 0.05s; run 2: exit=0, timed_out=False, 0.049s",
+      "working": "Script executed in a fresh temp dir per run; exit codes captured directly.",
+      "timestamp": "2026-12-05T05:26:12+00:00"
+    },
+    {
+      "agent": "sandbox_runner",
+      "claim_id": "reproducible",
+      "verdict": "contradicted",
+      "evidence": "Numeric output differs between two identical runs: 1.1748 vs 0.9887; 19.1814 vs 17.5779; 16.3926 vs 14.0419; 77.1484 vs 79.3809.",
+      "working": "Two isolated runs compared: exit code, stdout text + extracted numbers, file inventory with SHA-256.",
+      "timestamp": "2026-12-05T05:26:12+00:00"
+    }
+  ],
+  "findings": [
+    {
+      "rule": "unseeded-random",
+      "severity": "error",
+      "line": 34,
+      "message": "`random.shuffle` is used (6 call(s)) with no `random.seed(...)` anywhere in the script; results will differ on every run.",
+      "suggestion": "Call `random.seed(<int>)` once at startup (or use a seeded `random.Random(<int>)` instance) and record the seed with the results.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "hardcoded-absolute-path",
+      "severity": "warning",
+      "line": 45,
+      "message": "Hardcoded absolute path `/home/researcher/field-data/soil_sensors_2026.csv` passed to `open()`; the script only works on one machine.",
+      "suggestion": "Use a path relative to the script (e.g. Path(__file__).parent / 'data' / ...) or a CLI argument, and ship the input data with the code.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "bare-except",
+      "severity": "warning",
+      "line": 49,
+      "message": "Bare `except:` swallows every failure, including the ones that would tell you the result is wrong.",
+      "suggestion": "Catch the specific exception you expect, log it, and let unexpected failures stop the run.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "print-only-results",
+      "severity": "info",
+      "line": 51,
+      "message": "Results are only printed (7 print call(s)) and never written to a file; nothing durable exists for a reviewer to check later.",
+      "suggestion": "Write results to a file (CSV/JSON/figure) alongside the code so the claimed numbers can be diffed against a re-run.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "data-leakage",
+      "severity": "error",
+      "line": 72,
+      "message": "`scaler.fit_transform()` is called on line 72, before `train_test_split` on line 73; fitting on the full dataset before splitting leaks test information into training.",
+      "suggestion": "Split first, then fit preprocessing/model objects on the training partition only (a sklearn Pipeline fitted on train data does this correctly).",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "missing-main-guard",
+      "severity": "info",
+      "line": 73,
+      "message": "Executable code runs at import time (no `if __name__ == \"__main__\":` guard); importing this module to inspect it also re-runs the whole analysis.",
+      "suggestion": "Move the driver code into a `main()` function called under `if __name__ == \"__main__\":`.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "set-iteration-numeric",
+      "severity": "warning",
+      "line": 78,
+      "message": "Iterating over a set while accumulating a numeric result; set order is not guaranteed, so floating-point sums can differ between runs and machines.",
+      "suggestion": "Iterate over a sorted list (e.g. `for x in sorted(values)`) so the accumulation order is deterministic.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "eval-exec",
+      "severity": "error",
+      "line": 91,
+      "message": "`eval()` executes a string as code; the computation cannot be audited from the source.",
+      "suggestion": "Replace dynamic evaluation with an explicit function or a parsed, validated expression.",
+      "source": "ast_auditor"
+    },
+    {
+      "rule": "non-reproducible-output",
+      "severity": "error",
+      "line": 0,
+      "message": "Numeric output differs between two identical runs: 1.1748 vs 0.9887; 19.1814 vs 17.5779; 16.3926 vs 14.0419; 77.1484 vs 79.3809.",
+      "suggestion": "Seed all randomness and remove time/network dependence so the claimed numbers are stable across runs.",
+      "source": "sandbox_runner"
+    }
+  ],
+  "consensus": {
+    "runs-cleanly": "supported",
+    "reproducible": "contradicted",
+    "deterministic-by-construction": "contradicted",
+    "no-data-leakage": "contradicted",
+    "auditable-computation": "contradicted",
+    "portable": "contradicted"
+  }
+}

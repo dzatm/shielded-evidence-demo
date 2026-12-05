@@ -1,0 +1,127 @@
+# Shielded Evidence Attestations — proof-of-work demo
+
+**Anchoring evidence-bundle hashes in Zcash shielded memos (testnet).**
+
+This is a small, working proof of the core mechanism proposed in the Zcash
+Community Grants application
+[ZcashCommunityGrants/zcashcommunitygrants#622](https://github.com/ZcashCommunityGrants/zcashcommunitygrants/issues/622)
+("Shielded Evidence Attestations for Zcash") — Milestone 1's round-trip,
+built early as proof of work:
+
+1. Take an **evidence bundle** (claims + hashed sources + working + verdicts,
+   in the [sentinel-delphi](https://github.com/dzatm/sentinel-delphi) format).
+2. Compute its **SHA-256** over a canonical JSON encoding.
+3. **Anchor** the hash in a Zcash **shielded memo** (Sapling) on testnet.
+4. **Verify** later: recompute the hash, read the memo back with the wallet's
+   viewing key, and compare — reporting the block height and block time of
+   the anchor.
+
+## What this proves — and what it doesn't
+
+**Proves:** the bundle existed, byte-for-byte identical (after the documented
+JSON canonicalization), no later than the block containing the anchor
+transaction. The evidence itself stays private: only its hash goes on-chain,
+inside an encrypted shielded memo that only the wallet owner (or whoever
+holds the viewing key) can read.
+
+**Does not prove:** that the claims inside the bundle are *true*. Anchoring
+proves existence + integrity + timing of a hash. Checking claims against
+their hashed sources is the deterministic verifier's job (Milestone 2 of the
+proposal; prototype in sentinel-delphi). Anyone can anchor a hash of false
+evidence — the anchor just makes the evidence tamper-evident and timestamped,
+so it can be re-checked later exactly as it was.
+
+## Memo format
+
+```
+SEA1:{"sha256":"<64 hex chars>","ts":<unix seconds>}
+```
+
+- `SEA1:` — greppable prefix ("Shielded Evidence Attestation, v1").
+- Well under the 512-byte Sapling memo limit (~90 bytes).
+
+Bundle hash rule (deterministic, so third parties can recompute it):
+
+- If the bundle file parses as JSON: SHA-256 over compact JSON with sorted
+  keys (`json.dumps(obj, sort_keys=True, separators=(",", ":"))`, UTF-8).
+- Otherwise: SHA-256 over the raw file bytes.
+
+## Quick start
+
+Requirements: Python 3.10+ (stdlib only), plus a local
+[zkool2](https://github.com/hhanh00/zkool2) `zkool_graphql` wallet server
+configured for **testnet** and connected to a testnet lightwalletd
+(e.g. `testnet.zec.rocks:443`). See "Wallet setup" below.
+
+```bash
+# 1. Hash a bundle (offline)
+python3 shielded_evidence.py hash examples/evidence-bundle.json
+# 3ae172a98806ad55cae57aeff5137dd5faa047a4e1260aae926f829beb6d3300
+
+# 2. Anchor it (sends a 0.001 TAZ shielded self-payment carrying the memo)
+python3 shielded_evidence.py anchor examples/evidence-bundle.json --receipt receipt.json
+
+# 3. Verify it against the anchor transaction
+python3 shielded_evidence.py verify examples/evidence-bundle.json --txid <txid-from-receipt>
+
+# Wallet/chain status
+python3 shielded_evidence.py status
+```
+
+The CLI refuses to operate unless the wallet's Sapling address is a testnet
+address (`ztestsapling1…`) — this demo is testnet-only by construction.
+
+## Testnet evidence
+
+- Wallet Sapling address: `ztestsapling15ty0v3whjvscxfhwu3rxphf5sdkugnqt0ygyxhdl0draf329kuzjx9m734vyn0wz5fvpugrts67`
+- Example bundle: `examples/evidence-bundle.json` (sentinel-delphi sample)
+- Bundle SHA-256: `3ae172a98806ad55cae57aeff5137dd5faa047a4e1260aae926f829beb6d3300`
+- Anchor transaction: _pending funding — see "Status" below_
+- Explorer: https://zexplorer.app/testnet/tx/<txid>
+
+## Status (honest)
+
+The wallet, hashing, memo packing, and verification code are complete and
+tested (see `tests/`). The live anchor transaction is **pending testnet
+funding**: at build time (5 Dec 2026) the terminal faucet
+([zcash-faucet](https://www.npmjs.com/package/zcash-faucet)) accepted
+proof-of-work claims but its send backend repeatedly timed out without
+broadcasting, and the alternative web faucet
+([fauzec.com](https://www.fauzec.com/)) requires a browser human-check.
+As soon as ≥0.01 TAZ lands in the wallet above, one command produces the
+anchor:
+
+```bash
+python3 shielded_evidence.py anchor examples/evidence-bundle.json --receipt receipt.json
+```
+
+and this section will be updated with the real txid. No txids are claimed
+until they exist on-chain.
+
+## Wallet setup (how the demo wallet was created)
+
+1. Downloaded the prebuilt `zkool_graphql` binary (zkool2 v6.39.0-rc,
+   Linux x86_64) from the project's GitHub releases.
+2. Started it with a fresh testnet DB (`--coin 1`) pointed at a public
+   testnet lightwalletd (`testnet.zec.rocks:443`), bound to localhost.
+   (In this build environment, outbound gRPC had to go through an HTTP
+   CONNECT egress proxy, so a small local forwarder terminated TLS to the
+   real lightwalletd — certificate verified end-to-end — and zkool talked
+   plaintext gRPC to loopback. On a normal machine, point `--lwd-url`
+   straight at `https://testnet.zec.rocks:443`.)
+3. Created account `shielded-evidence-demo` (birth = current height) via
+   the GraphQL `createAccount` mutation. Keys live only in the local
+   wallet DB (mode 700 directory); they are testnet-only and worthless.
+4. Funded (or attempted to fund) via testnet faucets — see Status.
+
+## Repository layout
+
+```
+shielded_evidence.py      CLI: hash / anchor / verify / status
+examples/                 sentinel-delphi sample evidence bundle (JSON + MD)
+tests/test_offline.py     unit tests for hashing + memo packing (no network)
+```
+
+## License
+
+MIT. The example bundle is from sentinel-delphi (MIT).
