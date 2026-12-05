@@ -172,7 +172,7 @@ def find_tx(url: str, txid: str) -> dict | None:
 
 
 def get_memos(url: str, id_transaction: int) -> list:
-    data = gql(url, "{ memosByTransaction(idAccount: %d, idTransaction: %d) { memo } }"
+    data = gql(url, "{ memosByTransaction(idAccount: %d, idTransaction: %d) }"
                % (DEFAULT_ACCOUNT_ID, id_transaction))
     return data["memosByTransaction"]
 
@@ -194,7 +194,7 @@ def verify(url: str, bundle_path: str, txid: str) -> dict:
     memos = get_memos(url, tx["id"])
     anchored = None
     for m in memos:
-        parsed = unpack_memo(m.get("memo") or "")
+        parsed = unpack_memo(m if isinstance(m, str) else (m.get("memo") or ""))
         if parsed and "sha256" in parsed:
             anchored = parsed
             break

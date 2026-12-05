@@ -76,20 +76,18 @@ address (`ztestsapling1…`) — this demo is testnet-only by construction.
 - Wallet Sapling address: `ztestsapling15ty0v3whjvscxfhwu3rxphf5sdkugnqt0ygyxhdl0draf329kuzjx9m734vyn0wz5fvpugrts67`
 - Example bundle: `examples/evidence-bundle.json` (sentinel-delphi sample)
 - Bundle SHA-256: `3ae172a98806ad55cae57aeff5137dd5faa047a4e1260aae926f829beb6d3300`
-- Anchor transaction: _pending funding — see "Status" below_
-- Explorer: https://zexplorer.app/testnet/tx/<txid>
+- Anchor transaction: `2276275caf9218b691cdcee8878c4ba9f8ae9d10229295d44964295d98b37ca3` (block 4,699,602, 2026-12-05T15:50:07Z)
+- Explorer: https://zexplorer.app/testnet/tx/2276275caf9218b691cdcee8878c4ba9f8ae9d10229295d44964295d98b37ca3
 
 ## Status (honest)
 
-The wallet, hashing, memo packing, and verification code are complete and
-tested (see `tests/`). The live anchor transaction is **pending testnet
-funding**: at build time (5 Dec 2026) the terminal faucet
-([zcash-faucet](https://www.npmjs.com/package/zcash-faucet)) accepted
-proof-of-work claims but its send backend repeatedly timed out without
-broadcasting, and the alternative web faucet
-([fauzec.com](https://www.fauzec.com/)) requires a browser human-check.
-As soon as ≥0.01 TAZ lands in the wallet above, one command produces the
-anchor:
+**Live anchor completed and verified on Zcash testnet (5 Dec 2026).**
+The wallet was funded with 1 TAZ from the fauzec.com testnet faucet
+(faucet tx `04d626ce358528672d7bd2537a35976cdea7a0710275377c525859e3773c2ce7`,
+block 4,699,591). The example bundle was anchored in a shielded memo
+(anchor tx `2276275caf9218b691cdcee8878c4ba9f8ae9d10229295d44964295d98b37ca3`,
+block 4,699,602) and verified end-to-end: recomputed SHA-256 matches the
+anchored memo hash (`ok: true`). Reproduce with:
 
 ```bash
 python3 shielded_evidence.py anchor examples/evidence-bundle.json --receipt receipt.json
