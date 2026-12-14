@@ -83,6 +83,32 @@ def unpack_memo(memo: str) -> dict | None:
         return None
 
 
+def classify_memo_bytes(memo: bytes) -> str:
+    """Classify a raw 512-byte memo field per ZIP 302's first-byte rules.
+
+    Returns one of:
+      "empty"     -- 0xF6 followed by 511 zero bytes (no memo)
+      "arbitrary" -- first byte 0xFF (arbitrary data)
+      "text"      -- first byte <= 0xF4 (UTF-8 text, trailing zeros padding)
+      "reserved"  -- any other first byte, or a malformed empty marker
+
+    This is a classifier for verification tooling, not an encoder: the
+    current demo anchors use the text form (``SEA1:{...}``), and a future
+    binary payload must use the 0xFF arbitrary-data form rather than
+    emitting raw bytes that a wallet would render as text.
+    """
+    if len(memo) != MEMO_MAX_BYTES:
+        raise ValueError("memo field must be exactly 512 bytes")
+    first = memo[0]
+    if first == 0xF6:
+        return "empty" if memo[1:] == bytes(MEMO_MAX_BYTES - 1) else "reserved"
+    if first == 0xFF:
+        return "arbitrary"
+    if first <= 0xF4:
+        return "text"
+    return "reserved"
+
+
 # ---------------------------------------------------------------------------
 # zkool GraphQL client (stdlib urllib only)
 # ---------------------------------------------------------------------------

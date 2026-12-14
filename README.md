@@ -71,7 +71,8 @@ python3 shielded_evidence.py status
 The CLI refuses to operate unless the wallet's Sapling address is a testnet
 address (`ztestsapling1…`) — this demo is testnet-only by construction.
 `--account-id N` selects which zkool account to act as (used by Demo 3's
-watch-only verifier). Note: `verify` performs a *full* sync first —
+watch-only verifier; see the Demo 3 correction — an FVK is account-wide
+disclosure, not selective disclosure). Note: `verify` performs a *full* sync first —
 shielded memos of recent transactions are not readable after a fast sync.
 
 ## Demos
@@ -108,15 +109,30 @@ agent's evidence record re-expressed as a shielded-anchored bundle.
 - Bundle SHA-256: `e3531975d8d5719394619892c3460c447fba4d7c5c1a81b0745c413b34848745`
 - Explorer: https://zexplorer.app/testnet/tx/a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b
 
-### Demo 3 — Selective disclosure (`demos/selective_disclosure_demo.py`)
+### Demo 3 — Watch-only verification (corrected; NOT selective disclosure) (`demos/selective_disclosure_demo.py`)
 
-A second party (the "verifier") receives only the bundle, the anchor
-txid, and the owner's *viewing key* — which can decrypt shielded memos
+> **Correction (9 Dec 2026, forum review by Daniel Gorgonha):** this demo
+> was originally described as "selective disclosure". That was wrong.
+> Handing over a full viewing key exposes **all** incoming and outgoing
+> transactions of the account, not just one anchor. It is account-wide
+> disclosure to a watch-only party — useful for an auditor you fully
+> trust, but not selective disclosure of a single record.
+
+A second party (the "verifier") receives the bundle, the anchor txid,
+and the owner's *full viewing key* — which can decrypt shielded memos
 but cannot spend. The demo imports the owner's unified full viewing key
 as a separate watch-only account (`verifier-watchonly`), proves a spend
 attempt from it is refused (`No Signing Key`), then verifies Demo 2's
-bundle + anchor from that account: `ok: true`. The evidence was never
-published; only its hash sits in an encrypted memo.
+bundle + anchor from that account: `ok: true`.
+
+The proposal's actual selective-disclosure design (revised 9 Dec 2026)
+never shares an FVK: anchors are **bound notes** (bundle hash +
+≥256-bit secret), disclosed via a package of bundle + secret — and for
+memo metadata, txid + action index + note esk + recipient address so a
+verifier can decrypt that one note and recompute cmx — with a dedicated
+single-purpose account per anchor. Memo encoding will be ZIP
+302-compliant (binary payloads start with byte `0xFF`, ZIP 302's
+arbitrary-data marker; `0xF6` followed by 511 zero bytes means no memo).
 
 ```bash
 python3 demos/tamper_demo.py
@@ -124,7 +140,7 @@ python3 demos/real_evidence_demo.py
 python3 demos/selective_disclosure_demo.py \
   --bundle examples/delphi-korea-bundle.json \
   --txid a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b
-python3 -m unittest discover -s tests   # 11 offline tests
+python3 -m unittest discover -s tests   # 17 offline tests
 ```
 
 ## Testnet evidence
@@ -145,11 +161,12 @@ block 4,699,591). The example bundle was anchored in a shielded memo
 block 4,699,602) and verified end-to-end: recomputed SHA-256 matches the
 anchored memo hash (`ok: true`). Since then, three further demos
 (tamper detection, a real Delphi evidence bundle, and selective
-disclosure via a watch-only viewing-key account — see "Demos" above)
+verification via a watch-only viewing-key account — see the Demo 3 correction above)
 have been anchored and verified on testnet, each with its own on-chain
-txid recorded there. 11 offline unit tests cover hashing, memo packing,
-tamper detection at the hash level, and the real-evidence bundle
-builder (`python3 -m unittest discover -s tests`).
+txid recorded there. 17 offline unit tests cover hashing, memo packing, ZIP 302 memo
+classification (text / 0xFF arbitrary / 0xF6 empty / reserved first
+bytes), tamper detection at the hash level, and the real-evidence
+bundle builder (`python3 -m unittest discover -s tests`).
 
 ## Wallet setup (how the demo wallet was created)
 
@@ -171,7 +188,7 @@ builder (`python3 -m unittest discover -s tests`).
 
 ```
 shielded_evidence.py      CLI: hash / anchor / verify / status
-demos/                    tamper / real-evidence / selective-disclosure demos
+demos/                    tamper / real-evidence / watch-only-verification demos
 examples/                 evidence bundles (sample, tamper, Delphi-Korea)
 tests/                    offline unit tests (hashing, memo, tamper, builder)
 ```

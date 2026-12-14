@@ -50,5 +50,34 @@ class TestHashing(unittest.TestCase):
         self.assertIsNone(se.unpack_memo("SEA1:not-json"))
 
 
+class TestZip302MemoClassification(unittest.TestCase):
+    def _field(self, payload: bytes) -> bytes:
+        return payload + bytes(512 - len(payload))
+
+    def test_text_memo(self):
+        self.assertEqual(se.classify_memo_bytes(self._field(b"SEA1:{}")), "text")
+
+    def test_arbitrary_data_marker(self):
+        self.assertEqual(
+            se.classify_memo_bytes(self._field(b"\xff\x00\x01binary")), "arbitrary")
+
+    def test_empty_memo_marker(self):
+        self.assertEqual(se.classify_memo_bytes(self._field(b"\xf6")), "empty")
+
+    def test_malformed_empty_marker_is_reserved(self):
+        # 0xF6 only means "no memo" when the remaining 511 bytes are zero.
+        self.assertEqual(
+            se.classify_memo_bytes(self._field(b"\xf6not-empty")), "reserved")
+
+    def test_reserved_first_bytes(self):
+        for first in (0xF5, 0xF7, 0xFE):
+            self.assertEqual(
+                se.classify_memo_bytes(self._field(bytes([first]))), "reserved")
+
+    def test_wrong_length_rejected(self):
+        with self.assertRaises(ValueError):
+            se.classify_memo_bytes(b"too short")
+
+
 if __name__ == "__main__":
     unittest.main()
