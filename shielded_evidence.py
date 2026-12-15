@@ -110,6 +110,78 @@ def classify_memo_bytes(memo: bytes) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Disclosure package format (v1, structural validation only)
+# ---------------------------------------------------------------------------
+#
+# Selective disclosure must never hand over a full viewing key (an FVK
+# exposes every incoming and outgoing transaction of the account). The
+# package below carries only what a verifier needs for ONE anchor:
+#
+#   memo anchor:  txid + action_index + esk + recipient_address, so the
+#                 verifier can decrypt that single note and recompute cmx,
+#                 proving the memo really is in that transaction (memo +
+#                 txid alone does not prove inclusion).
+#   bound note:   the >=256-bit secret that binds the bundle hash into the
+#                 note, so the record cannot be guessed before disclosure.
+#
+# validate_disclosure_package() checks structure only -- field presence,
+# hex lengths, network/version pinning, and a hard rejection of any
+# viewing-key material. It does not decrypt notes or recompute cmx; that
+# needs Orchard tooling and is Milestone 1 work.
+
+DISCLOSURE_PACKAGE_VERSION = 1
+_HEX = set("0123456789abcdef")
+_FORBIDDEN_FIELDS = {"fvk", "full_viewing_key", "viewing_key", "ivk",
+                     "incoming_viewing_key", "spending_key", "seed"}
+
+
+def _is_hex(value, nbytes: int) -> bool:
+    return (isinstance(value, str) and len(value) == nbytes * 2
+            and all(c in _HEX for c in value.lower()))
+
+
+def validate_disclosure_package(pkg: dict) -> list:
+    """Return a list of structural errors ([] means the package is valid)."""
+    errors = []
+    if not isinstance(pkg, dict):
+        return ["package must be a JSON object"]
+    leaked = _FORBIDDEN_FIELDS & {str(k).lower() for k in pkg}
+    if leaked:
+        errors.append(
+            "package must never contain viewing/spending key material: "
+            + ", ".join(sorted(leaked)))
+    if pkg.get("version") != DISCLOSURE_PACKAGE_VERSION:
+        errors.append(f"version must be {DISCLOSURE_PACKAGE_VERSION}")
+    if pkg.get("network") not in ("testnet", "mainnet"):
+        errors.append("network must be 'testnet' or 'mainnet'")
+    if not _is_hex(pkg.get("bundle_sha256"), 32):
+        errors.append("bundle_sha256 must be 64 hex characters")
+    anchor_type = pkg.get("anchor_type")
+    if anchor_type == "memo":
+        if not _is_hex(pkg.get("txid"), 32):
+            errors.append("memo anchor: txid must be 64 hex characters")
+        idx = pkg.get("action_index")
+        if not isinstance(idx, int) or isinstance(idx, bool) or idx < 0:
+            errors.append("memo anchor: action_index must be a non-negative integer")
+        if not _is_hex(pkg.get("esk"), 32):
+            errors.append("memo anchor: esk must be 64 hex characters")
+        addr = pkg.get("recipient_address")
+        if not isinstance(addr, str) or not addr:
+            errors.append("memo anchor: recipient_address is required")
+    elif anchor_type == "bound_note":
+        secret = pkg.get("secret")
+        if not isinstance(secret, str) or not _is_hex(secret, len(secret) // 2) \
+                or len(secret) < 64:
+            errors.append("bound_note anchor: secret must be at least "
+                          "256 bits (64 hex characters)")
+        if not _is_hex(pkg.get("txid"), 32):
+            errors.append("bound_note anchor: txid must be 64 hex characters")
+    else:
+        errors.append("anchor_type must be 'memo' or 'bound_note'")
+    return errors
+
+
+# ---------------------------------------------------------------------------
 # zkool GraphQL client (stdlib urllib only)
 # ---------------------------------------------------------------------------
 

@@ -140,7 +140,7 @@ python3 demos/real_evidence_demo.py
 python3 demos/selective_disclosure_demo.py \
   --bundle examples/delphi-korea-bundle.json \
   --txid a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b
-python3 -m unittest discover -s tests   # 17 offline tests
+python3 -m unittest discover -s tests   # 24 offline tests
 ```
 
 ## Testnet evidence
@@ -163,10 +163,21 @@ anchored memo hash (`ok: true`). Since then, three further demos
 (tamper detection, a real Delphi evidence bundle, and selective
 verification via a watch-only viewing-key account — see the Demo 3 correction above)
 have been anchored and verified on testnet, each with its own on-chain
-txid recorded there. 17 offline unit tests cover hashing, memo packing, ZIP 302 memo
+txid recorded there. 24 offline unit tests cover hashing, memo packing, ZIP 302 memo
 classification (text / 0xFF arbitrary / 0xF6 empty / reserved first
-bytes), tamper detection at the hash level, and the real-evidence
-bundle builder (`python3 -m unittest discover -s tests`).
+bytes), disclosure-package validation (see below), tamper detection at
+the hash level, and the real-evidence bundle builder
+(`python3 -m unittest discover -s tests`).
+
+**Disclosure package format v1 (15 Dec 2026).** `validate_disclosure_package()`
+in `shielded_evidence.py` pins the selective-disclosure package structure:
+a memo anchor discloses txid + action index + note esk + recipient address
+(so a verifier can decrypt that one note and recompute cmx — memo + txid
+alone does not prove inclusion); a bound-note anchor discloses the
+≥256-bit secret. The validator hard-rejects any viewing/spending-key
+material in the package and pins version + network. Structural validation
+only for now — note decryption / cmx recomputation needs Orchard tooling
+and is Milestone 1 work.
 
 ## Wallet setup (how the demo wallet was created)
 

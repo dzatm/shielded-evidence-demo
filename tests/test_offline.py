@@ -79,5 +79,59 @@ class TestZip302MemoClassification(unittest.TestCase):
             se.classify_memo_bytes(b"too short")
 
 
+class TestDisclosurePackage(unittest.TestCase):
+    def _memo_pkg(self):
+        return {
+            "version": 1,
+            "network": "testnet",
+            "anchor_type": "memo",
+            "bundle_sha256": "ab" * 32,
+            "txid": "cd" * 32,
+            "action_index": 0,
+            "esk": "ef" * 32,
+            "recipient_address": "ztestsapling1example",
+        }
+
+    def test_valid_memo_package(self):
+        self.assertEqual(se.validate_disclosure_package(self._memo_pkg()), [])
+
+    def test_valid_bound_note_package(self):
+        pkg = {"version": 1, "network": "mainnet", "anchor_type": "bound_note",
+               "bundle_sha256": "ab" * 32, "txid": "cd" * 32,
+               "secret": "12" * 32}
+        self.assertEqual(se.validate_disclosure_package(pkg), [])
+
+    def test_short_secret_rejected(self):
+        pkg = {"version": 1, "network": "testnet", "anchor_type": "bound_note",
+               "bundle_sha256": "ab" * 32, "txid": "cd" * 32,
+               "secret": "12" * 16}  # 128 bits: record would be guessable
+        self.assertTrue(any("256" in e
+                            for e in se.validate_disclosure_package(pkg)))
+
+    def test_viewing_key_material_rejected(self):
+        pkg = self._memo_pkg()
+        pkg["fvk"] = "whatever"
+        self.assertTrue(any("never contain" in e
+                            for e in se.validate_disclosure_package(pkg)))
+
+    def test_memo_package_missing_esk_rejected(self):
+        pkg = self._memo_pkg()
+        del pkg["esk"]
+        self.assertTrue(any("esk" in e
+                            for e in se.validate_disclosure_package(pkg)))
+
+    def test_bad_version_network_and_hash_rejected(self):
+        pkg = self._memo_pkg()
+        pkg.update(version=2, network="regtest", bundle_sha256="xyz")
+        errors = se.validate_disclosure_package(pkg)
+        self.assertEqual(len(errors), 3)
+
+    def test_negative_action_index_rejected(self):
+        pkg = self._memo_pkg()
+        pkg["action_index"] = -1
+        self.assertTrue(any("action_index" in e
+                            for e in se.validate_disclosure_package(pkg)))
+
+
 if __name__ == "__main__":
     unittest.main()
