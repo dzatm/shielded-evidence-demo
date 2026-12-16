@@ -110,6 +110,66 @@ def classify_memo_bytes(memo: bytes) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Binary memo encoding (ZIP 302 arbitrary-data form)
+# ---------------------------------------------------------------------------
+#
+# Layout of the 512-byte memo field:
+#   byte 0      0xFF (ZIP 302 arbitrary data marker)
+#   bytes 1-4   b"SEA1" magic + format version
+#   byte 5      network: 0 = testnet, 1 = mainnet (bound in, so an anchor
+#               made on one network can never be replayed as the other)
+#   bytes 6-37  bundle SHA-256 (raw bytes, not hex)
+#   bytes 38-45 timestamp, unsigned 64-bit big-endian unix seconds
+#   bytes 46+   zero padding (must be all zero; non-zero padding is
+#               rejected so there is exactly one encoding per anchor)
+#
+# This is the encoder counterpart to classify_memo_bytes(). The live
+# testnet anchors so far use the text form (pack_memo); this binary form
+# is offline-verified only until a wallet path that can send raw memo
+# bytes is wired up -- it is not claimed as on-chain yet.
+
+_BINARY_MAGIC = b"SEA1"
+_BINARY_NETWORKS = {"testnet": 0, "mainnet": 1}
+_BINARY_PAYLOAD_LEN = 46
+
+
+def encode_memo_binary(sha256_hex: str, ts: int, network: str) -> bytes:
+    """Encode a bundle hash as a 512-byte ZIP 302 arbitrary-data memo."""
+    if network not in _BINARY_NETWORKS:
+        raise ValueError("network must be 'testnet' or 'mainnet'")
+    if not _is_hex(sha256_hex, 32):
+        raise ValueError("sha256 must be 64 hex characters")
+    if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts < 2**64:
+        raise ValueError("ts must be an unsigned 64-bit integer")
+    payload = (b"\xff" + _BINARY_MAGIC + bytes([_BINARY_NETWORKS[network]])
+               + bytes.fromhex(sha256_hex) + ts.to_bytes(8, "big"))
+    return payload + bytes(MEMO_MAX_BYTES - len(payload))
+
+
+def decode_memo_binary(memo: bytes) -> dict | None:
+    """Decode a binary memo field.
+
+    Returns None for a memo that is not ours (text/empty/reserved, or
+    arbitrary data without our magic). Raises ValueError for a memo that
+    carries our magic but is malformed (unknown network byte, non-zero
+    padding), so a verifier can distinguish "not an anchor" from
+    "a broken/forged anchor" instead of silently ignoring both.
+    """
+    if classify_memo_bytes(memo) != "arbitrary":
+        return None
+    if memo[1:5] != _BINARY_MAGIC:
+        return None
+    network = {v: k for k, v in _BINARY_NETWORKS.items()}.get(memo[5])
+    if network is None:
+        raise ValueError(f"unknown network byte {memo[5]}")
+    if memo[_BINARY_PAYLOAD_LEN:] != bytes(MEMO_MAX_BYTES - _BINARY_PAYLOAD_LEN):
+        raise ValueError("non-zero padding after binary memo payload")
+    return {"sha256": memo[6:38].hex(),
+            "ts": int.from_bytes(memo[38:46], "big"),
+            "network": network}
+
+
+# ---------------------------------------------------------------------------
 # Disclosure package format (v1, structural validation only)
 # ---------------------------------------------------------------------------
 #

@@ -133,5 +133,47 @@ class TestDisclosurePackage(unittest.TestCase):
                             for e in se.validate_disclosure_package(pkg)))
 
 
+class TestBinaryMemoEncoding(unittest.TestCase):
+    SHA = "ab" * 32
+
+    def test_roundtrip_and_classifier(self):
+        memo = se.encode_memo_binary(self.SHA, ts=1700000000, network="testnet")
+        self.assertEqual(len(memo), 512)
+        self.assertEqual(se.classify_memo_bytes(memo), "arbitrary")
+        self.assertEqual(se.decode_memo_binary(memo),
+                         {"sha256": self.SHA, "ts": 1700000000,
+                          "network": "testnet"})
+
+    def test_network_is_bound_in(self):
+        memo = se.encode_memo_binary(self.SHA, ts=1, network="mainnet")
+        self.assertEqual(se.decode_memo_binary(memo)["network"], "mainnet")
+
+    def test_foreign_memos_return_none(self):
+        text = b"SEA1:{}" + bytes(512 - 7)
+        self.assertIsNone(se.decode_memo_binary(text))
+        foreign = b"\xffOTHER" + bytes(512 - 6)
+        self.assertIsNone(se.decode_memo_binary(foreign))
+
+    def test_nonzero_padding_rejected(self):
+        memo = bytearray(se.encode_memo_binary(self.SHA, ts=1, network="testnet"))
+        memo[100] = 1  # smuggled extra data must not decode as valid
+        with self.assertRaises(ValueError):
+            se.decode_memo_binary(bytes(memo))
+
+    def test_unknown_network_byte_rejected(self):
+        memo = bytearray(se.encode_memo_binary(self.SHA, ts=1, network="testnet"))
+        memo[5] = 7
+        with self.assertRaises(ValueError):
+            se.decode_memo_binary(bytes(memo))
+
+    def test_encode_rejects_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            se.encode_memo_binary("xyz", ts=1, network="testnet")
+        with self.assertRaises(ValueError):
+            se.encode_memo_binary(self.SHA, ts=-1, network="testnet")
+        with self.assertRaises(ValueError):
+            se.encode_memo_binary(self.SHA, ts=1, network="regtest")
+
+
 if __name__ == "__main__":
     unittest.main()
