@@ -170,6 +170,68 @@ def decode_memo_binary(memo: bytes) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# Offline memo-anchor check (ties text + binary forms to one verifier rule)
+# ---------------------------------------------------------------------------
+#
+# A verifier handed a decrypted 512-byte memo field should get one answer
+# with a distinguishable reason, not a bare True/False: "not an anchor",
+# "malformed anchor", "hash mismatch" and "network mismatch" need
+# different handling (ignore / investigate / reject / reject-as-replay).
+# The legacy text form carries no network byte, so it can never satisfy a
+# network expectation on its own -- that is reported explicitly instead
+# of silently passing, which is exactly why the binary form binds the
+# network in.
+
+def check_memo_anchor(memo: bytes, bundle_sha256_hex: str,
+                      network: str) -> dict:
+    """Check a decrypted memo field against an expected bundle hash.
+
+    Returns {"ok": bool, "reason": str, ...}. This is offline memo
+    checking only: it does not prove the memo is in a given transaction
+    (that needs the disclosure package: txid + action index + esk +
+    recipient address, then note decryption / cmx recomputation).
+    """
+    if network not in _BINARY_NETWORKS:
+        raise ValueError("network must be 'testnet' or 'mainnet'")
+    if not _is_hex(bundle_sha256_hex, 32):
+        raise ValueError("bundle_sha256 must be 64 hex characters")
+    kind = classify_memo_bytes(memo)  # raises unless exactly 512 bytes
+    if kind == "arbitrary":
+        try:
+            decoded = decode_memo_binary(memo)
+        except ValueError as e:
+            return {"ok": False, "reason": "malformed_anchor",
+                    "detail": str(e), "form": "binary"}
+        if decoded is None:
+            return {"ok": False, "reason": "not_an_anchor",
+                    "form": "binary"}
+        if decoded["network"] != network:
+            return {"ok": False, "reason": "network_mismatch",
+                    "form": "binary", "anchored_network": decoded["network"],
+                    "expected_network": network}
+        if decoded["sha256"] != bundle_sha256_hex.lower():
+            return {"ok": False, "reason": "hash_mismatch",
+                    "form": "binary", "anchored_sha256": decoded["sha256"]}
+        return {"ok": True, "reason": "match", "form": "binary",
+                "sha256": decoded["sha256"], "ts": decoded["ts"],
+                "network": decoded["network"]}
+    if kind == "text":
+        text = memo.rstrip(b"\x00").decode("utf-8", errors="replace")
+        parsed = unpack_memo(text)
+        if not parsed or not _is_hex(parsed.get("sha256"), 32):
+            return {"ok": False, "reason": "not_an_anchor", "form": "text"}
+        if parsed["sha256"].lower() != bundle_sha256_hex.lower():
+            return {"ok": False, "reason": "hash_mismatch", "form": "text",
+                    "anchored_sha256": parsed["sha256"]}
+        return {"ok": False, "reason": "network_unbound", "form": "text",
+                "sha256": parsed["sha256"], "ts": parsed.get("ts"),
+                "detail": "text memo matches the hash but carries no "
+                          "network binding; do not accept it as a "
+                          f"{network} anchor without tx-level proof"}
+    return {"ok": False, "reason": "not_an_anchor", "form": kind}
+
+
+# ---------------------------------------------------------------------------
 # Disclosure package format (v1, structural validation only)
 # ---------------------------------------------------------------------------
 #

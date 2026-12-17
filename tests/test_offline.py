@@ -175,5 +175,64 @@ class TestBinaryMemoEncoding(unittest.TestCase):
             se.encode_memo_binary(self.SHA, ts=1, network="regtest")
 
 
+
+class TestCheckMemoAnchor(unittest.TestCase):
+    SHA = "ab" * 32
+
+    def test_binary_match(self):
+        memo = se.encode_memo_binary(self.SHA, ts=1700000000, network="testnet")
+        r = se.check_memo_anchor(memo, self.SHA, "testnet")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["reason"], "match")
+
+    def test_binary_network_replay_rejected(self):
+        memo = se.encode_memo_binary(self.SHA, ts=1, network="testnet")
+        r = se.check_memo_anchor(memo, self.SHA, "mainnet")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["reason"], "network_mismatch")
+
+    def test_binary_hash_mismatch_distinguished(self):
+        memo = se.encode_memo_binary(self.SHA, ts=1, network="testnet")
+        r = se.check_memo_anchor(memo, "cd" * 32, "testnet")
+        self.assertEqual(r["reason"], "hash_mismatch")
+
+    def test_malformed_anchor_distinguished_from_foreign(self):
+        memo = bytearray(se.encode_memo_binary(self.SHA, ts=1, network="testnet"))
+        memo[100] = 1
+        self.assertEqual(
+            se.check_memo_anchor(bytes(memo), self.SHA, "testnet")["reason"],
+            "malformed_anchor")
+        foreign = b"\xffOTHER" + bytes(512 - 6)
+        self.assertEqual(
+            se.check_memo_anchor(foreign, self.SHA, "testnet")["reason"],
+            "not_an_anchor")
+        empty = b"\xf6" + bytes(511)
+        self.assertEqual(
+            se.check_memo_anchor(empty, self.SHA, "testnet")["reason"],
+            "not_an_anchor")
+
+    def test_text_memo_hash_match_is_not_network_proof(self):
+        text = se.pack_memo(self.SHA, ts=1700000000).encode("utf-8")
+        memo = text + bytes(512 - len(text))
+        r = se.check_memo_anchor(memo, self.SHA, "testnet")
+        self.assertFalse(r["ok"])  # legacy form must not silently pass
+        self.assertEqual(r["reason"], "network_unbound")
+
+    def test_text_memo_hash_mismatch(self):
+        text = se.pack_memo(self.SHA, ts=1).encode("utf-8")
+        memo = text + bytes(512 - len(text))
+        r = se.check_memo_anchor(memo, "cd" * 32, "testnet")
+        self.assertEqual(r["reason"], "hash_mismatch")
+
+    def test_bad_inputs_raise(self):
+        memo = se.encode_memo_binary(self.SHA, ts=1, network="testnet")
+        with self.assertRaises(ValueError):
+            se.check_memo_anchor(memo, "xyz", "testnet")
+        with self.assertRaises(ValueError):
+            se.check_memo_anchor(memo, self.SHA, "regtest")
+        with self.assertRaises(ValueError):
+            se.check_memo_anchor(b"short", self.SHA, "testnet")
+
+
 if __name__ == "__main__":
     unittest.main()
