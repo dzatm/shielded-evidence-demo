@@ -234,5 +234,38 @@ class TestCheckMemoAnchor(unittest.TestCase):
             se.check_memo_anchor(b"short", self.SHA, "testnet")
 
 
+class TestCanonicalVectors(unittest.TestCase):
+    """Published v1 canonical-JSON vectors (examples/canonical-vectors.json).
+
+    Pins the non-ASCII rule other implementations must match: canonical
+    output is raw UTF-8, never \\uXXXX-escaped; escaped input parses to the
+    same value and hashes identically.
+    """
+
+    def _vectors(self):
+        path = os.path.join(os.path.dirname(__file__), "..",
+                            "examples", "canonical-vectors.json")
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)["vectors"]
+
+    def test_all_published_vectors(self):
+        for v in self._vectors():
+            with self.subTest(vector=v["name"]):
+                with tempfile.NamedTemporaryFile(
+                        delete=False, suffix=".json") as f:
+                    f.write(v["input_utf8"].encode("utf-8"))
+                    p = f.name
+                self.addCleanup(os.unlink, p)
+                canon = se.canonical_bundle_bytes(p)
+                self.assertEqual(canon.hex(), v["canonical_hex"])
+                self.assertEqual(canon.decode("utf-8"), v["canonical_utf8"])
+                self.assertEqual(se.bundle_sha256(p), v["sha256"])
+
+    def test_escaped_and_raw_utf8_inputs_hash_identically(self):
+        by_name = {v["name"]: v for v in self._vectors()}
+        self.assertEqual(by_name["non_ascii_utf8"]["sha256"],
+                         by_name["non_ascii_escaped_input_same_hash"]["sha256"])
+
+
 if __name__ == "__main__":
     unittest.main()
