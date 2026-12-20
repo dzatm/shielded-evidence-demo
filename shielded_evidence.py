@@ -262,12 +262,41 @@ def _is_hex(value, nbytes: int) -> bool:
             and all(c in _HEX for c in value.lower()))
 
 
+def _normalise_field(name) -> str:
+    # "full-viewing-key", "fullViewingKey" and "full_viewing_key" are the
+    # same field for leak-check purposes.
+    return "".join(c for c in str(name).lower() if c.isalnum())
+
+
+_FORBIDDEN_NORMALISED = {_normalise_field(f) for f in _FORBIDDEN_FIELDS}
+
+
+def _find_forbidden_fields(node, path: str = "") -> list:
+    """Paths of viewing/spending-key fields anywhere in the package.
+
+    The scan is recursive (nested objects and lists) because a key buried
+    under e.g. "meta" or "attachments" leaks exactly as much as a
+    top-level one; the earlier top-level-only check missed those.
+    """
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = f"{path}.{key}" if path else str(key)
+            if _normalise_field(key) in _FORBIDDEN_NORMALISED:
+                found.append(here)
+            found.extend(_find_forbidden_fields(value, here))
+    elif isinstance(node, (list, tuple)):
+        for i, value in enumerate(node):
+            found.extend(_find_forbidden_fields(value, f"{path}[{i}]"))
+    return found
+
+
 def validate_disclosure_package(pkg: dict) -> list:
     """Return a list of structural errors ([] means the package is valid)."""
     errors = []
     if not isinstance(pkg, dict):
         return ["package must be a JSON object"]
-    leaked = _FORBIDDEN_FIELDS & {str(k).lower() for k in pkg}
+    leaked = _find_forbidden_fields(pkg)
     if leaked:
         errors.append(
             "package must never contain viewing/spending key material: "

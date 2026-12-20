@@ -234,6 +234,43 @@ class TestCheckMemoAnchor(unittest.TestCase):
             se.check_memo_anchor(b"short", self.SHA, "testnet")
 
 
+class TestDisclosurePackageKeyLeakScan(unittest.TestCase):
+    """Key material must be rejected anywhere in the package, not only
+    at the top level (a nested FVK leaks the whole account just the same).
+    """
+
+    def _valid_memo_pkg(self):
+        return {"version": 1, "network": "testnet",
+                "bundle_sha256": "ab" * 32, "anchor_type": "memo",
+                "txid": "cd" * 32, "action_index": 0, "esk": "ef" * 32,
+                "recipient_address": "utest1example"}
+
+    def test_nested_object_key_field_rejected(self):
+        pkg = self._valid_memo_pkg()
+        pkg["meta"] = {"fvk": "x"}
+        errors = se.validate_disclosure_package(pkg)
+        self.assertTrue(any("meta.fvk" in e for e in errors), errors)
+
+    def test_key_field_inside_list_rejected(self):
+        pkg = self._valid_memo_pkg()
+        pkg["attachments"] = [{"viewingKey": "x"}]
+        errors = se.validate_disclosure_package(pkg)
+        self.assertTrue(
+            any("attachments[0].viewingKey" in e for e in errors), errors)
+
+    def test_separator_and_case_variants_rejected(self):
+        for name in ("full-viewing-key", "FullViewingKey", "SPENDING_KEY",
+                     "incoming viewing key"):
+            pkg = self._valid_memo_pkg()
+            pkg[name] = "x"
+            errors = se.validate_disclosure_package(pkg)
+            self.assertTrue(any(name in e for e in errors), (name, errors))
+
+    def test_valid_package_still_passes(self):
+        self.assertEqual(
+            se.validate_disclosure_package(self._valid_memo_pkg()), [])
+
+
 class TestCanonicalVectors(unittest.TestCase):
     """Published v1 canonical-JSON vectors (examples/canonical-vectors.json).
 
