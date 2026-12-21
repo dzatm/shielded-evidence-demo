@@ -40,21 +40,58 @@ ANCHOR_AMOUNT_TAZ = "0.001"
 # Bundle hashing
 # ---------------------------------------------------------------------------
 
+class AmbiguousBundleError(ValueError):
+    """Bundle parses as JSON but has no single canonical meaning.
+
+    Raised instead of silently picking one interpretation: an evidence
+    anchor must never commit to a hash that another verifier, parsing the
+    same bytes differently, would not reproduce.
+    """
+
+
+def _strict_json_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise AmbiguousBundleError(
+                f"duplicate JSON object key {key!r}: refusing to anchor "
+                "an ambiguous bundle (last-value-wins would make two "
+                "different bundles hash identically)")
+        obj[key] = value
+    return obj
+
+
+def _reject_json_constant(name):
+    # Python's json accepts NaN/Infinity/-Infinity; strict JSON does not,
+    # so other implementations would reject or hash these differently.
+    raise AmbiguousBundleError(
+        f"non-JSON constant {name} in bundle: refusing to anchor")
+
+
 def canonical_bundle_bytes(path: str) -> bytes:
     """Return the canonical byte representation of a bundle file.
 
     If the file parses as JSON, the canonical form is compact JSON with
     sorted keys (UTF-8). Otherwise the raw file bytes are used. The rule is
     deterministic and documented so any third party can recompute the hash.
+
+    Two JSON inputs are refused outright (AmbiguousBundleError) rather
+    than canonicalised: duplicate object keys (including duplicates that
+    only appear after \\uXXXX unescaping), where last-value-wins would
+    silently drop data, and the non-JSON constants NaN/Infinity.
     """
     with open(path, "rb") as f:
         raw = f.read()
     try:
-        obj = json.loads(raw.decode("utf-8"))
+        obj = json.loads(raw.decode("utf-8"),
+                         object_pairs_hook=_strict_json_object,
+                         parse_constant=_reject_json_constant)
+    except AmbiguousBundleError:
+        raise
     except (ValueError, UnicodeDecodeError):
         return raw
     return json.dumps(obj, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False).encode("utf-8")
+                      ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def bundle_sha256(path: str) -> str:

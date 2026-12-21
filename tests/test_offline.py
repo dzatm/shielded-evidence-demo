@@ -50,6 +50,51 @@ class TestHashing(unittest.TestCase):
         self.assertIsNone(se.unpack_memo("SEA1:not-json"))
 
 
+class TestCanonicalStrictness(unittest.TestCase):
+    """Ambiguous JSON must be refused, not silently canonicalised:
+    last-value-wins on duplicate keys would make {"a":1,"a":2} and
+    {"a":2} hash identically, and NaN/Infinity are not strict JSON."""
+
+    def _write(self, content: bytes) -> str:
+        f = tempfile.NamedTemporaryFile(delete=False, suffix=".json")
+        f.write(content)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_duplicate_keys_rejected(self):
+        p = self._write(b'{"a": 1, "a": 2}')
+        with self.assertRaises(se.AmbiguousBundleError):
+            se.canonical_bundle_bytes(p)
+
+    def test_nested_duplicate_keys_rejected(self):
+        p = self._write(b'{"x": {"a": 1, "a": 2}}')
+        with self.assertRaises(se.AmbiguousBundleError):
+            se.bundle_sha256(p)
+
+    def test_escaped_duplicate_key_rejected(self):
+        # "a" and "\u0061" are the same key after unescaping.
+        p = self._write(b'{"a": 1, "\\u0061": 2}')
+        with self.assertRaises(se.AmbiguousBundleError):
+            se.canonical_bundle_bytes(p)
+
+    def test_non_json_constants_rejected(self):
+        for content in (b'{"a": NaN}', b'{"a": Infinity}',
+                        b'{"a": -Infinity}'):
+            with self.subTest(content=content):
+                p = self._write(content)
+                with self.assertRaises(se.AmbiguousBundleError):
+                    se.canonical_bundle_bytes(p)
+
+    def test_valid_and_raw_bundles_unchanged(self):
+        p = self._write(b'{"a": 1, "b": [1.5, null, true]}')
+        self.assertEqual(se.canonical_bundle_bytes(p),
+                         b'{"a":1,"b":[1.5,null,true]}')
+        raw = self._write(b"plain text, not json")
+        self.assertEqual(se.canonical_bundle_bytes(raw),
+                         b"plain text, not json")
+
+
 class TestZip302MemoClassification(unittest.TestCase):
     def _field(self, payload: bytes) -> bytes:
         return payload + bytes(512 - len(payload))
