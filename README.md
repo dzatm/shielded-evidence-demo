@@ -140,7 +140,7 @@ python3 demos/real_evidence_demo.py
 python3 demos/selective_disclosure_demo.py \
   --bundle examples/delphi-korea-bundle.json \
   --txid a7b1ea7184f668234b36928c842510d74a4af4f9d0b9be3d8e4409c3cb841c2b
-python3 -m unittest discover -s tests   # 24 offline tests
+python3 -m unittest discover -s tests   # 59 offline tests
 ```
 
 ## Testnet evidence
@@ -163,7 +163,7 @@ anchored memo hash (`ok: true`). Since then, three further demos
 (tamper detection, a real Delphi evidence bundle, and selective
 verification via a watch-only viewing-key account — see the Demo 3 correction above)
 have been anchored and verified on testnet, each with its own on-chain
-txid recorded there. 24 offline unit tests cover hashing, memo packing, ZIP 302 memo
+txid recorded there. 59 offline unit tests cover hashing, memo packing, ZIP 302 memo
 classification (text / 0xFF arbitrary / 0xF6 empty / reserved first
 bytes), disclosure-package validation (see below), tamper detection at
 the hash level, and the real-evidence bundle builder
@@ -178,6 +178,18 @@ alone does not prove inclusion); a bound-note anchor discloses the
 material in the package and pins version + network. Structural validation
 only for now — note decryption / cmx recomputation needs Orchard tooling
 and is Milestone 1 work.
+
+**Bound-note rseed derivation (22 Dec 2026).** Following Daniel Gorgonha's
+pointer on the forum, `derive_bound_note_rseed()` implements the draft-ZIP
+bound-notes encoding (BLAKE2b-256, 16-byte personalization,
+`kind || I2LEOSP64(len(fields)) || fields || prev`), pinned to
+appliedzcash.com `4c1c7e8b` and zns-verify `98245871`, and reproduces the
+published reference vector exactly in an offline test. Our domain is
+`ShieldedEvid_v1_`, kind 1 = evidence bundle, fields = bundle hash ||
+≥256-bit secret. Honest limits: rseed derivation only — no bound note has
+been created, no cmx computed, no ZIP 2005 psi/rcm wiring, nothing
+bound-note on-chain yet; the spec is a draft ZIP and the format can still
+change.
 
 ## Wallet setup (how the demo wallet was created)
 

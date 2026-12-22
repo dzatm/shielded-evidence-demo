@@ -405,6 +405,84 @@ def validate_disclosure_package(pkg: dict) -> list:
 
 
 # ---------------------------------------------------------------------------
+# Bound-note rseed derivation (draft ZIP, offline only)
+# ---------------------------------------------------------------------------
+#
+# Encoding adopted from the Applied Zcash bound-notes reference and
+# zns-verify, as pointed to by Daniel Gorgonha (forum topic 59928,
+# 22 Dec 2026); pinned commits: appliedzcash.com 4c1c7e8b,
+# zns-verify 98245871. The spec is a draft ZIP, unpublished, and the
+# format can still change -- pinning the commits is what makes this
+# checkable today.
+#
+#   rseed = BLAKE2b-256(person=domain,
+#                       input=kind || I2LEOSP64(len(fields)) || fields || prev)
+#
+# kind is a single byte; prev is the cmx of the note being spent, or
+# 32 zero bytes for the first note in a chain, which is what makes a
+# version chain verifiable link by link.
+#
+# Reference vector (TimeStamp domain): personalization
+# b"TimeStamp_v1____", kind 1, fields b"abc", prev 32 zero bytes ->
+# d2f399f655fe3681d102710498fda085bd3b00b7a1cccd69e191cc3c0fc79f03
+#
+# Honest limits: this derives the rseed only. It does not create a
+# note, compute cmx, or wire the rseed into ZIP 2005 psi/rcm
+# derivation, and nothing here is on-chain yet.
+
+BOUND_NOTE_DOMAIN = b"ShieldedEvid_v1_"  # exactly 16 bytes
+# Kind 1 = evidence-bundle bound note, fields = bundle_hash || secret.
+# A future record type gets a new kind byte, never a reinterpretation
+# of this one.
+BOUND_NOTE_KIND_EVIDENCE_BUNDLE = 1
+
+
+def derive_bound_note_rseed(personalization: bytes, kind: int,
+                            fields: bytes, prev: bytes) -> bytes:
+    """Derive a bound-note rseed (32 bytes) per the draft-ZIP encoding.
+
+    Strict validation, no silent coercion: a wrong-length domain or
+    prev would derive a valid-looking rseed that no other
+    implementation reproduces.
+    """
+    if not isinstance(personalization, (bytes, bytearray)) \
+            or len(personalization) != 16:
+        raise ValueError("personalization must be exactly 16 bytes")
+    if not isinstance(kind, int) or isinstance(kind, bool) \
+            or not 0 <= kind <= 255:
+        raise ValueError("kind must be an integer in byte range 0-255")
+    if not isinstance(fields, (bytes, bytearray)) or not fields:
+        raise ValueError("fields must be non-empty bytes")
+    if not isinstance(prev, (bytes, bytearray)) or len(prev) != 32:
+        raise ValueError("prev must be exactly 32 bytes "
+                         "(previous note cmx, or 32 zero bytes first)")
+    data = (bytes([kind]) + len(fields).to_bytes(8, "little")
+            + bytes(fields) + bytes(prev))
+    return hashlib.blake2b(data, digest_size=32,
+                           person=bytes(personalization)).digest()
+
+
+def derive_evidence_bound_note_rseed(bundle_hash: bytes, secret: bytes,
+                                     prev: bytes = bytes(32)) -> bytes:
+    """rseed for an evidence-bundle bound note under our own domain.
+
+    fields = bundle_hash (32 bytes) || secret (>= 32 bytes). The
+    secret is what keeps the record unguessable before disclosure;
+    below 256 bits it is refused, matching the disclosure-package
+    validator. prev defaults to 32 zero bytes (first note); pass the
+    previous note's cmx to chain a new version to the old one.
+    """
+    if not isinstance(bundle_hash, (bytes, bytearray)) \
+            or len(bundle_hash) != 32:
+        raise ValueError("bundle_hash must be exactly 32 bytes")
+    if not isinstance(secret, (bytes, bytearray)) or len(secret) < 32:
+        raise ValueError("secret must be at least 256 bits (32 bytes)")
+    return derive_bound_note_rseed(
+        BOUND_NOTE_DOMAIN, BOUND_NOTE_KIND_EVIDENCE_BUNDLE,
+        bytes(bundle_hash) + bytes(secret), prev)
+
+
+# ---------------------------------------------------------------------------
 # zkool GraphQL client (stdlib urllib only)
 # ---------------------------------------------------------------------------
 

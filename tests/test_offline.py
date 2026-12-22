@@ -392,5 +392,53 @@ class TestCanonicalVectors(unittest.TestCase):
                          by_name["non_ascii_escaped_input_same_hash"]["sha256"])
 
 
+class TestBoundNoteRseed(unittest.TestCase):
+    """Draft-ZIP bound-note rseed derivation (Daniel Gorgonha, forum
+    topic 59928, 22 Dec 2026; appliedzcash.com 4c1c7e8b,
+    zns-verify 98245871). Offline derivation only: no note creation,
+    no cmx, not on-chain."""
+
+    def test_reference_vector_exact(self):
+        rseed = se.derive_bound_note_rseed(
+            b"TimeStamp_v1____", 1, b"abc", bytes(32))
+        self.assertEqual(
+            rseed.hex(),
+            "d2f399f655fe3681d102710498fda085bd3b00b7a1cccd69e191cc3c0fc79f03")
+
+    def test_deterministic_and_32_bytes(self):
+        a = se.derive_evidence_bound_note_rseed(bytes(32), b"s" * 32)
+        b = se.derive_evidence_bound_note_rseed(bytes(32), b"s" * 32)
+        self.assertEqual(a, b)
+        self.assertEqual(len(a), 32)
+        self.assertEqual(len(se.BOUND_NOTE_DOMAIN), 16)
+
+    def test_prev_changes_output(self):
+        first = se.derive_evidence_bound_note_rseed(bytes(32), b"s" * 32)
+        chained = se.derive_evidence_bound_note_rseed(
+            bytes(32), b"s" * 32, prev=b"\x01" * 32)
+        self.assertNotEqual(first, chained)
+
+    def test_personalization_changes_output(self):
+        a = se.derive_bound_note_rseed(b"ShieldedEvid_v1_", 1, b"abc", bytes(32))
+        b = se.derive_bound_note_rseed(b"TimeStamp_v1____", 1, b"abc", bytes(32))
+        self.assertNotEqual(a, b)
+
+    def test_secret_below_256_bits_rejected(self):
+        with self.assertRaises(ValueError):
+            se.derive_evidence_bound_note_rseed(bytes(32), b"s" * 31)
+
+    def test_wrong_lengths_rejected(self):
+        with self.assertRaises(ValueError):  # prev
+            se.derive_bound_note_rseed(b"ShieldedEvid_v1_", 1, b"abc", bytes(31))
+        with self.assertRaises(ValueError):  # personalization
+            se.derive_bound_note_rseed(b"short", 1, b"abc", bytes(32))
+        with self.assertRaises(ValueError):  # bundle hash
+            se.derive_evidence_bound_note_rseed(bytes(31), b"s" * 32)
+        with self.assertRaises(ValueError):  # kind out of byte range
+            se.derive_bound_note_rseed(b"ShieldedEvid_v1_", 256, b"abc", bytes(32))
+        with self.assertRaises(ValueError):  # empty fields
+            se.derive_bound_note_rseed(b"ShieldedEvid_v1_", 1, b"", bytes(32))
+
+
 if __name__ == "__main__":
     unittest.main()
