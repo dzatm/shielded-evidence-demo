@@ -315,6 +315,49 @@ class TestDisclosurePackageKeyLeakScan(unittest.TestCase):
         self.assertEqual(
             se.validate_disclosure_package(self._valid_memo_pkg()), [])
 
+    def test_unified_and_outgoing_viewing_keys_rejected(self):
+        # UFVK/UIVK/OVK expose account history just like an FVK; an
+        # earlier forbidden-field list missed them entirely.
+        for name in ("ufvk", "uivk", "ovk", "outgoing_viewing_key",
+                     "unified_full_viewing_key",
+                     "unifiedIncomingViewingKey"):
+            pkg = self._valid_memo_pkg()
+            pkg["meta"] = {name: "x"}
+            errors = se.validate_disclosure_package(pkg)
+            self.assertTrue(any(name in e for e in errors), (name, errors))
+
+    def test_mnemonic_seed_phrase_private_key_rejected(self):
+        for name in ("mnemonic", "seed_phrase", "seedPhrase",
+                     "private_key", "privateKey"):
+            pkg = self._valid_memo_pkg()
+            pkg["attachments"] = [{name: "x"}]
+            errors = se.validate_disclosure_package(pkg)
+            self.assertTrue(any(name in e for e in errors), (name, errors))
+
+    def test_renamed_key_fields_rejected(self):
+        # Renaming must not smuggle key material past the scan.
+        for name in ("my_fvk", "full_viewing_key_backup", "backupUfvk",
+                     "wallet_mnemonic_words"):
+            pkg = self._valid_memo_pkg()
+            pkg[name] = "x"
+            errors = se.validate_disclosure_package(pkg)
+            self.assertTrue(any(name in e for e in errors), (name, errors))
+
+    def test_innocent_similar_names_still_pass(self):
+        # Token matching, not substring: these are not key material.
+        pkg = self._valid_memo_pkg()
+        pkg["meta"] = {"seedling_count": 3, "keyboard_layout": "qwerty",
+                       "private_notes": "none"}
+        self.assertEqual(se.validate_disclosure_package(pkg), [])
+
+    def test_boolean_version_rejected(self):
+        # True == 1 in Python, so a bare equality check let
+        # "version": true through as version 1.
+        pkg = self._valid_memo_pkg()
+        pkg["version"] = True
+        errors = se.validate_disclosure_package(pkg)
+        self.assertTrue(any("version" in e for e in errors), errors)
+
 
 class TestCanonicalVectors(unittest.TestCase):
     """Published v1 canonical-JSON vectors (examples/canonical-vectors.json).

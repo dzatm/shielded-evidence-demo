@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -290,8 +291,17 @@ def check_memo_anchor(memo: bytes, bundle_sha256_hex: str,
 
 DISCLOSURE_PACKAGE_VERSION = 1
 _HEX = set("0123456789abcdef")
+# Every flavour of account-wide key material, not only the Sapling FVK:
+# unified keys (UFVK/UIVK) and the outgoing viewing key (OVK) expose
+# just as much history, and a mnemonic / seed phrase / private key is
+# worse. An earlier version of this list missed all of those, so a
+# package carrying e.g. {"meta": {"ufvk": ...}} validated cleanly.
 _FORBIDDEN_FIELDS = {"fvk", "full_viewing_key", "viewing_key", "ivk",
-                     "incoming_viewing_key", "spending_key", "seed"}
+                     "incoming_viewing_key", "spending_key", "seed",
+                     "ufvk", "unified_full_viewing_key", "uivk",
+                     "unified_incoming_viewing_key", "ovk",
+                     "outgoing_viewing_key", "mnemonic", "seed_phrase",
+                     "private_key"}
 
 
 def _is_hex(value, nbytes: int) -> bool:
@@ -306,6 +316,29 @@ def _normalise_field(name) -> str:
 
 
 _FORBIDDEN_NORMALISED = {_normalise_field(f) for f in _FORBIDDEN_FIELDS}
+# Key-material markers that also count when they appear as one token of a
+# longer field name ("my_fvk", "full_viewing_key_backup", "backupUfvk"):
+# renaming the field must not smuggle the key past the scan. Matching is
+# per token, not substring, so innocent names like "seedling_count" or
+# "keyboard_layout" still pass.
+_FORBIDDEN_TOKENS = {"fvk", "ufvk", "ivk", "uivk", "ovk", "mnemonic"}
+_FORBIDDEN_TOKEN_PAIRS = {("viewing", "key"), ("spending", "key"),
+                          ("private", "key"), ("seed", "phrase")}
+
+
+def _field_tokens(name) -> list:
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name))
+    return [t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t]
+
+
+def _is_forbidden_field(name) -> bool:
+    if _normalise_field(name) in _FORBIDDEN_NORMALISED:
+        return True
+    tokens = _field_tokens(name)
+    if any(t in _FORBIDDEN_TOKENS for t in tokens):
+        return True
+    return any(pair in _FORBIDDEN_TOKEN_PAIRS
+               for pair in zip(tokens, tokens[1:]))
 
 
 def _find_forbidden_fields(node, path: str = "") -> list:
@@ -319,7 +352,7 @@ def _find_forbidden_fields(node, path: str = "") -> list:
     if isinstance(node, dict):
         for key, value in node.items():
             here = f"{path}.{key}" if path else str(key)
-            if _normalise_field(key) in _FORBIDDEN_NORMALISED:
+            if _is_forbidden_field(key):
                 found.append(here)
             found.extend(_find_forbidden_fields(value, here))
     elif isinstance(node, (list, tuple)):
@@ -338,7 +371,9 @@ def validate_disclosure_package(pkg: dict) -> list:
         errors.append(
             "package must never contain viewing/spending key material: "
             + ", ".join(sorted(leaked)))
-    if pkg.get("version") != DISCLOSURE_PACKAGE_VERSION:
+    version = pkg.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) \
+            or version != DISCLOSURE_PACKAGE_VERSION:
         errors.append(f"version must be {DISCLOSURE_PACKAGE_VERSION}")
     if pkg.get("network") not in ("testnet", "mainnet"):
         errors.append("network must be 'testnet' or 'mainnet'")
